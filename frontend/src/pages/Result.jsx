@@ -62,9 +62,9 @@ export default function Result() {
               <div className="small muted">Question {d.question.number} of up to {d.question.max}</div>
               <h2>{d.question.text}</h2>
               <div className="btn-row">
-                <button className="btn primary" disabled={busy} onClick={() => answer("yes")}>Yes</button>
-                <button className="btn" disabled={busy} onClick={() => answer("no")}>No</button>
-                <button className="btn ghost" disabled={busy} onClick={() => answer("not sure")}>Not sure</button>
+                <button className="btn primary" disabled={busy} onClick={() => answer("yes")}>{busy ? <span className="spinner">Checking the leaf…</span> : "Yes"}</button>
+                <button className="btn" disabled={busy} onClick={() => answer("no")}>{busy ? <span className="spinner">Checking the leaf…</span> : "No"}</button>
+                <button className="btn ghost" disabled={busy} onClick={() => answer("not sure")}>{busy ? <span className="spinner">Checking the leaf…</span> : "Not sure"}</button>
               </div>
               <p className="small muted">This question was chosen from trusted guides because it best separates the possible diseases below.</p>
             </div>

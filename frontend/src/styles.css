@@ -136,3 +136,28 @@ details summary { cursor: pointer; font-weight: 600; }
   .grid2 { grid-template-columns: 1fr; }
   h1 { font-size: 1.35rem; }
 }
+
+/* ---------- Custom polishing ---------- */
+/* Spinner for loading */
+.spinner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 1rem;
+  color: var(--ink);
+  margin: 12px 0;
+}
+.spinner::before {
+  content: '';
+  width: 1rem;
+  height: 1rem;
+  border: 2px solid var(--muted);
+  border-top-color: var(--ink);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Enforce minimum button height (44 px) */
+.btn { min-height: 44px; }
+.btn.small { min-height: 44px; }

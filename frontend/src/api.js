@@ -23,6 +23,36 @@ export async function api(path, { method = "GET", body, form } = {}) {
     headers["Content-Type"] = "application/json";
     payload = JSON.stringify(body);
   }
+  let res;
+  try {
+    res = await fetch(`${BASE}${path}`, { method, headers, body: payload });
+  } catch (e) {
+    // Network error (backend unreachable)
+    const err = new Error("Cannot reach the server. Check your internet and try again.");
+    err.status = 0;
+    throw err;
+  }
+  let data = null;
+  try { data = await res.json(); } catch { /* empty body */ }
+  if (!res.ok) {
+    const detail = data?.detail;
+    const msg = Array.isArray(detail) ? detail.map((d) => d.msg).join(", ") : detail || `Error ${res.status}`;
+    const err = new Error(msg);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+  const headers = {};
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  let payload;
+  if (form) payload = form;
+  else if (body !== undefined) {
+    headers["Content-Type"] = "application/json";
+    payload = JSON.stringify(body);
+  }
   const res = await fetch(`${BASE}${path}`, { method, headers, body: payload });
   let data = null;
   try { data = await res.json(); } catch { /* empty body */ }
