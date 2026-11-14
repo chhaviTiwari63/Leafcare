@@ -27,7 +27,8 @@ def softmax(logits, T=1.0):
 def fit_temperature(logits, labels):
     """Temperature scaling: find T that makes confidence honest on validation data."""
     best_T, best_nll = 1.0, np.inf
-    for T in np.arange(0.5, 5.01, 0.05):
+    # wide, log-spaced search: models trained with label smoothing are often UNDER-confident (T < 1)
+    for T in np.exp(np.linspace(np.log(0.05), np.log(10.0), 300)):
         p = softmax(logits, T)
         nll = -np.mean(np.log(p[np.arange(len(labels)), labels] + 1e-12))
         if nll < best_nll:
@@ -82,25 +83,38 @@ def tune_thresholds(mean, agree, labels, is_unknown, target_sure_acc=0.97):
     - sure threshold: the lowest value where 'sure' answers reach the target accuracy."""
     conf = mean.max(1)
     pred = mean.argmax(1)
+    known = ~is_unknown
+    # Candidate cut-offs come from the data itself (quantiles of the confidence), so a
+    # cut-off can never get stuck at the edge of a fixed grid (e.g. 0.90 or 0.99).
+    cands = np.unique(np.concatenate([np.quantile(conf, np.linspace(0, 1, 401)),
+                                      np.arange(0.20, 1.0, 0.01)]))
     best_u, best_j = 0.0, -1
-    for t in np.arange(0.20, 0.91, 0.01):
+    for t in cands:
         tpr = (conf[is_unknown] < t).mean() if is_unknown.any() else 0
-        fpr = (conf[~is_unknown] < t).mean()
+        fpr = (conf[known] < t).mean()
         if tpr - fpr > best_j:
             best_u, best_j = float(t), tpr - fpr
-    best_s = 0.99
-    known = ~is_unknown
-    for t in np.arange(max(best_u, 0.5), 1.0, 0.005):
-        m = known & (agree == 1.0) & (conf >= t)
-        # unknown-class images that would be answered "sure" count as errors
-        m_unk = is_unknown & (agree == 1.0) & (conf >= t)
-        n = m.sum() + m_unk.sum()
-        if n >= 20:
-            acc = (pred[m] == labels[m]).sum() / n
-            if acc >= target_sure_acc:
-                best_s = float(t)
-                break
-    return {"unknown": round(best_u, 3), "sure": round(best_s, 3)}
+    # sure: lowest cut-off (>= unknown cut-off) whose "sure" answers reach the target accuracy;
+    # unknown-class images answered "sure" count as errors.
+    min_n = max(20, int(0.02 * len(conf)))
+    best_s, best_acc, fallback = None, -1.0, None
+    for t in cands[cands >= best_u]:
+        m = (agree == 1.0) & (conf >= t)
+        n = m.sum()
+        if n < min_n:
+            break
+        acc = ((pred == labels) & known & m).sum() / n
+        if acc >= target_sure_acc:
+            best_s = float(t)
+            break
+        if acc > best_acc:
+            best_acc, fallback = acc, float(t)
+    if best_s is None:
+        # target not reachable (common on field photos): use the most accurate cut-off found
+        best_s = fallback if fallback is not None else 0.999
+        print(f"  note: 'sure' accuracy target {target_sure_acc:.0%} not reachable; "
+              f"best was {best_acc:.1%} at cut-off {best_s:.4f}")
+    return {"unknown": round(best_u, 4), "sure": round(best_s, 4)}
 
 
 # ---------------------------------------------------------------- symptom knowledge

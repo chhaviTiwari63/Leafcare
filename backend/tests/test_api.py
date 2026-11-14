@@ -48,7 +48,12 @@ def test_full_flow_reaches_a_final_state(farmer):
             assert steps <= 3
         assert d["status"] in ("answered", "abstained")
         roads.add(d["road"])
-    assert {"sure", "unknown"} <= roads
+    if c.get("/api/health").json()["demo_mode"]:
+        # demo mode spreads fake predictions over the roads
+        assert {"sure", "unknown"} <= roads
+    else:
+        # real models: random-noise "photos" are not leaves, so they should NOT be answered as sure
+        assert "sure" not in roads
 
 
 def test_farmer_cannot_open_expert_queue(farmer):
