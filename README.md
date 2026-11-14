@@ -11,6 +11,8 @@ Full-stack implementation of the research paper *Enhancing Plant Leaf Disease De
 
 ## Run locally
 
+**Make sure a `.env` file exists in `backend/` (e.g., `GROQ_API_KEY=...`).**
+
 **Backend** (Python 3.10+):
 ```
 cd backend

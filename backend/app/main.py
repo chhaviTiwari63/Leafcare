@@ -6,6 +6,11 @@ API docs:                       http://localhost:8000/docs
 import io
 import os
 import uuid
+
+from dotenv import load_dotenv
+
+# Load backend/.env (GROQ_API_KEY, SECRET_KEY, ...) before anything reads the environment.
+load_dotenv(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env"))
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 
@@ -97,15 +102,22 @@ def localize(d: Diagnosis, lang: str, db: Session):
         return s
     cache = s.setdefault("i18n", {}).setdefault(lang, {})
     changed = False
+
+    def put(key, text):
+        # Only cache a real translation: if Groq failed, translate() returns the English text,
+        # and caching that would keep this diagnosis in English forever.
+        nonlocal changed
+        out = translate(text, lang)
+        if out and out != text:
+            cache[key] = out
+            changed = True
+
     if s.get("pending") and f"q:{s['pending']['symptom']}" not in cache:
-        cache[f"q:{s['pending']['symptom']}"] = translate(s["pending"]["question"], lang)
-        changed = True
+        put(f"q:{s['pending']['symptom']}", s["pending"]["question"])
     if s.get("advice") and "advice" not in cache:
-        cache["advice"] = translate(s["advice"], lang)
-        changed = True
+        put("advice", s["advice"])
     if d.expert_reply and "expert" not in cache:
-        cache["expert"] = translate(d.expert_reply, lang)
-        changed = True
+        put("expert", d.expert_reply)
     if changed:
         d.state = s
         db.commit()

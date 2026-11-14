@@ -15,6 +15,7 @@ timm
 grad-cam
 # Optional: better RAG search (meaning-based). Without it, keyword search (BM25) is used.
 # sentence-transformers
+python-dotenv
 # Optional: PostgreSQL instead of SQLite
 # psycopg2-binary
 pytest

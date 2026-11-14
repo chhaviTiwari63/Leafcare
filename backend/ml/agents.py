@@ -129,7 +129,13 @@ def advisor_agent(state):
     if problems.get("unsupported") or problems.get("banned"):
         prompt += ("\n\nYour previous answer had these problems; do not repeat them: "
                    f"unsupported={problems.get('unsupported')} banned={problems.get('banned')}")
-    return {"decision": "answer", "disease": disease, "context": context, "advice": ask_llm(prompt)}
+    try:
+        advice = ask_llm(prompt)
+    except Exception as e:  # rate limit, network error, bad key...: never show an error to the farmer
+        print(f"[advisor] LLM failed ({type(e).__name__}); using the document text instead")
+        return {"decision": "answer", "disease": disease, "context": context,
+                "advice": _management_section(context[0]["source"]), "llm_failed": True}
+    return {"decision": "answer", "disease": disease, "context": context, "advice": advice}
 
 
 # ------------------------------------------------------------------ 6. checker agent
@@ -147,7 +153,7 @@ def checker_agent(state):
         return {"check": {"banned": [], "unsupported": [], "grounding_checked": False}}
     found = [b for b in banned_list() if re.search(rf"\b{re.escape(b)}\b", advice.lower())]
 
-    if not llm_available():
+    if not llm_available() or state.get("llm_failed"):
         out = {"check": {"banned": found, "unsupported": [], "grounding_checked": False,
                          "action": "removed" if found else None}}
         if found:
@@ -155,10 +161,18 @@ def checker_agent(state):
         return out
 
     ctx = "\n\n".join(h["text"] for h in state["context"])
-    verdict = ask_llm(
-        "List every sentence of the ADVICE that is NOT supported by the CONTEXT. "
-        'Reply in JSON only: {"unsupported": ["sentence", ...]}. Use an empty list if all are supported.\n\n'
-        f"CONTEXT:\n{ctx}\n\nADVICE:\n{advice}")
+    try:
+        verdict = ask_llm(
+            "List every sentence of the ADVICE that is NOT supported by the CONTEXT. "
+            'Reply in JSON only: {"unsupported": ["sentence", ...]}. Use an empty list if all are supported.\n\n'
+            f"CONTEXT:\n{ctx}\n\nADVICE:\n{advice}")
+    except Exception as e:  # cannot check grounding now: still remove banned pesticides, never fail
+        print(f"[checker] LLM failed ({type(e).__name__}); only the banned-pesticide check was done")
+        out = {"check": {"banned": found, "unsupported": [], "grounding_checked": False,
+                         "action": "removed" if found else None}}
+        if found:
+            out["advice"] = _remove_banned(advice, found)
+        return out
     try:
         unsupported = json.loads(re.search(r"\{.*\}", verdict, re.S).group(0)).get("unsupported", [])
     except Exception:
