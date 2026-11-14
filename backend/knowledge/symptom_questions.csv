@@ -1,0 +1,16 @@
+symptom,question,keywords,visible_in_photo
+concentric_rings,"Do the brown spots have rings inside them, like a target?",concentric;target-like;rings,yes
+yellow_halo,"Is there a yellow ring (halo) around the spots?",halo,yes
+many_small_spots,"Are there many small round spots, about the size of a pinhead?",small circular;small spots;numerous small,yes
+grey_centre_black_dots,"Do the spots have a grey or light centre with tiny black dots inside?",black dots;black specks;pycnidia,yes
+large_wet_patches,"Are there large dark patches that look wet or greasy?",water-soaked;greasy,yes
+white_growth_underside,"Is there white fuzzy growth under the leaf, often seen in the early morning?",white fuzzy;white mould;white mold,no
+olive_velvet_underside,"Is there an olive-green or purple-grey velvety layer under the leaf?",velvety;olive,no
+pale_yellow_patches,"Are there pale yellow patches on top of the leaf with no clear edges?",pale green;pale yellow;yellowish patches,yes
+fine_speckling,"Is the leaf covered with very fine pale or yellow dots (speckles)?",stippling;speckl,yes
+fine_webbing,"Do you see very fine silky webs on or between the leaves?",web,no
+upward_curling,"Are the young leaves curling upward and cupping?",curl,yes
+light_dark_mosaic,"Does the leaf show a patchy light-green and dark-green pattern?",mosaic;mottl,yes
+lower_leaves_first,"Did the problem start on the older, lower leaves?",lower leaves;older leaves,no
+fast_spread_wet,"Did it spread very fast, within a few days, after cool and wet weather?",rapid;cool;wet weather,no
+whitefly_present,"Have you seen tiny white flying insects under the leaves?",whitefl,no

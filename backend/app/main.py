@@ -1,0 +1,433 @@
+"""LeafCare API: the research pipeline as a web service.
+
+Run (from the backend folder):  uvicorn app.main:app --reload
+API docs:                       http://localhost:8000/docs
+"""
+import io
+import os
+import uuid
+from collections import Counter
+from datetime import datetime, timedelta, timezone
+
+import numpy as np
+from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from PIL import Image, UnidentifiedImageError
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from ml import config as ml_config
+from ml import pipeline
+from ml.agents import reload_knowledge
+from ml.detector import get_detector
+from ml.llm import LANGUAGES, llm_available, translate
+from ml.rag import readable
+
+from .auth import create_token, current_user, hash_password, require_role, verify_password
+from .db import Diagnosis, User, get_db, init_db
+from .settings import BASE_DIR, CORS_ORIGINS, MAX_UPLOAD_MB, UPLOAD_DIR
+
+app = FastAPI(title="LeafCare API", version="1.0")
+app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_credentials=True,
+                   allow_methods=["*"], allow_headers=["*"])
+init_db()
+
+
+# ====================================================================== schemas
+
+EMAIL = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+
+
+class RegisterIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    email: str = Field(pattern=EMAIL, max_length=200)
+    password: str = Field(min_length=6, max_length=200)
+    language: str = "en"
+
+
+class LoginIn(BaseModel):
+    email: str = Field(pattern=EMAIL, max_length=200)
+    password: str
+
+
+class ProfileIn(BaseModel):
+    name: str | None = Field(None, min_length=1, max_length=120)
+    language: str | None = None
+
+
+class AnswerIn(BaseModel):
+    answer: str   # yes | no | not sure
+
+
+class FeedbackIn(BaseModel):
+    feedback: str  # helpful | not_helpful
+
+
+class ExpertReplyIn(BaseModel):
+    disease: str = Field(min_length=1, max_length=120)   # class name or "other"
+    reply: str = Field(min_length=5, max_length=4000)
+
+
+class RoleIn(BaseModel):
+    role: str
+
+
+class BannedIn(BaseModel):
+    text: str
+
+
+# ====================================================================== helpers
+
+def user_out(u: User):
+    return {"id": u.id, "name": u.name, "email": u.email, "role": u.role, "language": u.language}
+
+
+def top_list(classes, probs, k=3):
+    p = np.array(probs)
+    return [{"label": classes[i], "name": readable(classes[i]), "prob": round(float(p[i]), 4)}
+            for i in p.argsort()[::-1][:k]]
+
+
+def localize(d: Diagnosis, lang: str, db: Session):
+    """Translate the question and advice once per language and cache them in the state."""
+    s = d.state
+    if lang == "en" or not llm_available():
+        return s
+    cache = s.setdefault("i18n", {}).setdefault(lang, {})
+    changed = False
+    if s.get("pending") and f"q:{s['pending']['symptom']}" not in cache:
+        cache[f"q:{s['pending']['symptom']}"] = translate(s["pending"]["question"], lang)
+        changed = True
+    if s.get("advice") and "advice" not in cache:
+        cache["advice"] = translate(s["advice"], lang)
+        changed = True
+    if d.expert_reply and "expert" not in cache:
+        cache["expert"] = translate(d.expert_reply, lang)
+        changed = True
+    if changed:
+        d.state = s
+        db.commit()
+    return s
+
+
+def diagnosis_out(d: Diagnosis, lang="en", db=None, with_user=False):
+    s = localize(d, lang, db) if db is not None else d.state
+    tr = s.get("i18n", {}).get(lang, {})
+    pend = s.get("pending")
+    out = {
+        "id": d.id, "status": d.status, "road": d.road, "demo": s.get("demo", False),
+        "created_at": d.created_at.isoformat() if d.created_at else None,
+        "image_url": f"/api/diagnoses/{d.id}/image?kind=photo",
+        "heatmap_url": f"/api/diagnoses/{d.id}/image?kind=heatmap" if d.heatmap_file else None,
+        "agree": s.get("agree"),
+        "per_model": {m: readable(c) for m, c in s.get("per_model", {}).items()},
+        "start_top": top_list(s["classes"], s["start_probs"]),
+        "top": top_list(s["classes"], s["probs"]),
+        "thresholds": s.get("thresholds"),
+        "question": ({"text": tr.get(f"q:{pend['symptom']}", pend["question"]), "info_gain": pend["info_gain"],
+                      "number": len(s.get("questions", [])) + 1, "max": ml_config.MAX_QUESTIONS} if pend else None),
+        "questions": s.get("questions", []),
+        "disease": readable(d.disease) if d.disease else None,
+        "confidence": d.confidence,
+        "advice": tr.get("advice", s.get("advice")),
+        "check": s.get("check"),
+        "sources": sorted({c["source"] for c in s.get("context", [])}),
+        "expert_disease": readable(d.expert_disease) if d.expert_disease and d.expert_disease != "other" else d.expert_disease,
+        "expert_reply": tr.get("expert", d.expert_reply),
+        "feedback": d.feedback,
+    }
+    if with_user and d.user:
+        out["farmer"] = {"name": d.user.name, "email": d.user.email}
+    return out
+
+
+def save_result(d: Diagnosis, state: dict):
+    d.state = state
+    d.status = state["status"]
+    d.road = state["road"]
+    if state["status"] == "answered":
+        p = np.array(state["probs"])
+        d.disease = state.get("disease")
+        d.confidence = round(float(p.max()), 4)
+
+
+def get_own(db, user, diag_id) -> Diagnosis:
+    d = db.get(Diagnosis, diag_id)
+    if not d or (d.user_id != user.id and user.role not in ("expert", "admin")):
+        raise HTTPException(404, "Diagnosis not found.")
+    return d
+
+
+# ====================================================================== health
+
+@app.get("/api/health")
+def health():
+    det = get_detector()
+    return {"ok": True, "demo_mode": det.demo, "llm": llm_available(),
+            "models": list(det.models), "classes": [readable(c) for c in det.classes],
+            "languages": LANGUAGES}
+
+
+# ====================================================================== auth
+
+@app.post("/api/auth/register")
+def register(body: RegisterIn, db: Session = Depends(get_db)):
+    if db.query(User).filter(User.email == body.email.lower()).first():
+        raise HTTPException(400, "An account with this email already exists.")
+    u = User(name=body.name.strip(), email=body.email.lower(), password_hash=hash_password(body.password),
+             role="farmer", language=body.language if body.language in LANGUAGES else "en")
+    db.add(u)
+    db.commit()
+    return {"token": create_token(u), "user": user_out(u)}
+
+
+@app.post("/api/auth/login")
+def login(body: LoginIn, db: Session = Depends(get_db)):
+    u = db.query(User).filter(User.email == body.email.lower()).first()
+    if not u or not verify_password(body.password, u.password_hash):
+        raise HTTPException(401, "Wrong email or password.")
+    return {"token": create_token(u), "user": user_out(u)}
+
+
+@app.get("/api/auth/me")
+def me(user: User = Depends(current_user)):
+    return user_out(user)
+
+
+@app.patch("/api/auth/me")
+def update_me(body: ProfileIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    if body.name:
+        user.name = body.name.strip()
+    if body.language:
+        if body.language not in LANGUAGES:
+            raise HTTPException(400, "Unsupported language.")
+        user.language = body.language
+    db.commit()
+    return user_out(user)
+
+
+# ====================================================================== diagnoses (farmer)
+
+@app.post("/api/diagnoses")
+async def create_diagnosis(file: UploadFile = File(...), user: User = Depends(current_user),
+                           db: Session = Depends(get_db)):
+    raw = await file.read()
+    if len(raw) > MAX_UPLOAD_MB * 1024 * 1024:
+        raise HTTPException(413, f"Photo is too large (max {MAX_UPLOAD_MB} MB).")
+    try:
+        img = Image.open(io.BytesIO(raw)).convert("RGB")   # re-encoding also strips location data (EXIF)
+    except (UnidentifiedImageError, OSError):
+        raise HTTPException(400, "Please upload a photo (JPG or PNG).")
+    img.thumbnail((1024, 1024))
+    name = uuid.uuid4().hex
+    photo = f"{name}.jpg"
+    img.save(os.path.join(UPLOAD_DIR, photo), "JPEG", quality=90)
+    heat = f"{name}_cam.png"
+    try:
+        state = pipeline.start(os.path.join(UPLOAD_DIR, photo), os.path.join(UPLOAD_DIR, heat))
+    except Exception as e:
+        raise HTTPException(502, f"The diagnosis service failed, please try again. ({type(e).__name__})")
+    d = Diagnosis(user_id=user.id, image_file=photo,
+                  heatmap_file=heat if os.path.exists(os.path.join(UPLOAD_DIR, heat)) else None)
+    save_result(d, state)
+    db.add(d)
+    db.commit()
+    return diagnosis_out(d, user.language, db)
+
+
+@app.post("/api/diagnoses/{diag_id}/answer")
+def answer_question(diag_id: int, body: AnswerIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    d = get_own(db, user, diag_id)
+    if d.user_id != user.id:
+        raise HTTPException(403, "Only the farmer who uploaded the photo can answer.")
+    try:
+        state = pipeline.answer(d.state, body.answer.strip().lower())
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except Exception as e:
+        raise HTTPException(502, f"The diagnosis service failed, please try again. ({type(e).__name__})")
+    save_result(d, state)
+    db.commit()
+    return diagnosis_out(d, user.language, db)
+
+
+@app.get("/api/diagnoses")
+def list_diagnoses(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    rows = db.query(Diagnosis).filter(Diagnosis.user_id == user.id).order_by(Diagnosis.created_at.desc()).limit(100)
+    return [diagnosis_out(d) for d in rows]
+
+
+@app.get("/api/diagnoses/{diag_id}")
+def get_diagnosis(diag_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    d = get_own(db, user, diag_id)
+    return diagnosis_out(d, user.language, db, with_user=user.role in ("expert", "admin"))
+
+
+@app.get("/api/diagnoses/{diag_id}/image")
+def diagnosis_image(diag_id: int, kind: str = "photo", user: User = Depends(current_user), db: Session = Depends(get_db)):
+    d = get_own(db, user, diag_id)
+    f = d.heatmap_file if kind == "heatmap" else d.image_file
+    if not f or not os.path.exists(os.path.join(UPLOAD_DIR, f)):
+        raise HTTPException(404, "Image not found.")
+    return FileResponse(os.path.join(UPLOAD_DIR, f))
+
+
+@app.post("/api/diagnoses/{diag_id}/feedback")
+def feedback(diag_id: int, body: FeedbackIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    d = get_own(db, user, diag_id)
+    if body.feedback not in ("helpful", "not_helpful"):
+        raise HTTPException(400, "Feedback must be 'helpful' or 'not_helpful'.")
+    d.feedback = body.feedback
+    db.commit()
+    return {"ok": True}
+
+
+# ====================================================================== expert queue
+
+@app.get("/api/expert/queue")
+def expert_queue(status: str = "open", user: User = Depends(require_role("expert", "admin")),
+                 db: Session = Depends(get_db)):
+    q = db.query(Diagnosis)
+    q = q.filter(Diagnosis.status == "abstained") if status == "open" else q.filter(Diagnosis.status == "expert_answered")
+    return [diagnosis_out(d, with_user=True) for d in q.order_by(Diagnosis.created_at.asc()).limit(200)]
+
+
+@app.post("/api/expert/{diag_id}/reply")
+def expert_reply(diag_id: int, body: ExpertReplyIn, user: User = Depends(require_role("expert", "admin")),
+                 db: Session = Depends(get_db)):
+    d = db.get(Diagnosis, diag_id)
+    if not d or d.status not in ("abstained", "expert_answered"):
+        raise HTTPException(404, "Case not found in the expert queue.")
+    classes = d.state.get("classes", [])
+    if body.disease != "other" and body.disease not in classes:
+        raise HTTPException(400, "Choose a disease from the list or 'other'.")
+    d.expert_disease, d.expert_reply, d.expert_id = body.disease, body.reply.strip(), user.id
+    d.status = "expert_answered"
+    s = d.state
+    s.get("i18n", {}).clear()  # re-translate the new reply
+    d.state = s
+    db.commit()
+    return diagnosis_out(d, with_user=True)
+
+
+@app.get("/api/meta/classes")
+def classes(user: User = Depends(current_user)):
+    det = get_detector()
+    return [{"label": c, "name": readable(c)} for c in det.classes]
+
+
+# ====================================================================== admin
+
+@app.get("/api/admin/stats")
+def stats(user: User = Depends(require_role("admin", "expert")), db: Session = Depends(get_db)):
+    rows = db.query(Diagnosis).all()
+    since = datetime.now(timezone.utc) - timedelta(days=13)
+    days = Counter()
+    for d in rows:
+        t = d.created_at if d.created_at.tzinfo else d.created_at.replace(tzinfo=timezone.utc)
+        if t >= since:
+            days[t.date().isoformat()] += 1
+    timeline = [{"day": (since + timedelta(days=i)).date().isoformat(),
+                 "count": days.get((since + timedelta(days=i)).date().isoformat(), 0)} for i in range(14)]
+    asked = [len(d.state.get("questions", [])) for d in rows if d.road == "unsure"]
+    return {
+        "total": len(rows),
+        "users": db.query(User).count(),
+        "by_status": dict(Counter(d.status for d in rows)),
+        "by_road": dict(Counter(d.road for d in rows)),
+        "by_disease": dict(Counter(readable(d.disease) for d in rows if d.disease).most_common(10)),
+        "avg_questions_when_unsure": round(float(np.mean(asked)), 2) if asked else 0,
+        "feedback": dict(Counter(d.feedback for d in rows if d.feedback)),
+        "open_expert_cases": sum(d.status == "abstained" for d in rows),
+        "timeline": timeline,
+    }
+
+
+@app.get("/api/admin/docs")
+def list_docs(user: User = Depends(require_role("admin"))):
+    out = []
+    for f in sorted(os.listdir(ml_config.KNOWLEDGE_DIR)):
+        if f.endswith((".md", ".txt")):
+            p = os.path.join(ml_config.KNOWLEDGE_DIR, f)
+            first = open(p, encoding="utf-8").readline().lstrip("# ").strip()
+            out.append({"file": f, "title": first, "size": os.path.getsize(p)})
+    return out
+
+
+@app.post("/api/admin/docs")
+async def upload_doc(file: UploadFile = File(...), user: User = Depends(require_role("admin"))):
+    raw = await file.read()
+    base = os.path.splitext(os.path.basename(file.filename or "doc"))[0]
+    safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in base)[:60] or "doc"
+    ext = os.path.splitext(file.filename or "")[1].lower()
+    if ext in (".md", ".txt"):
+        text = raw.decode("utf-8", errors="replace")
+    elif ext == ".pdf":
+        from pypdf import PdfReader
+        text = "\n".join(p.extract_text() or "" for p in PdfReader(io.BytesIO(raw)).pages)
+        if not text.strip():
+            raise HTTPException(400, "No text found in this PDF (it may be a scanned image).")
+        text = f"# {base}\n\nSOURCE: {file.filename}\n\n{text}"
+    else:
+        raise HTTPException(400, "Upload a .md, .txt or .pdf file.")
+    with open(os.path.join(ml_config.KNOWLEDGE_DIR, f"{safe}.md"), "w", encoding="utf-8") as fh:
+        fh.write(text)
+    reload_knowledge()
+    return {"ok": True, "file": f"{safe}.md"}
+
+
+@app.delete("/api/admin/docs/{name}")
+def delete_doc(name: str, user: User = Depends(require_role("admin"))):
+    path = os.path.join(ml_config.KNOWLEDGE_DIR, os.path.basename(name))
+    if not os.path.exists(path):
+        raise HTTPException(404, "Document not found.")
+    os.remove(path)
+    reload_knowledge()
+    return {"ok": True}
+
+
+@app.get("/api/admin/banned")
+def get_banned(user: User = Depends(require_role("admin"))):
+    return {"text": open(ml_config.BANNED_LIST, encoding="utf-8").read()}
+
+
+@app.put("/api/admin/banned")
+def put_banned(body: BannedIn, user: User = Depends(require_role("admin"))):
+    with open(ml_config.BANNED_LIST, "w", encoding="utf-8") as fh:
+        fh.write(body.text)
+    return {"ok": True}
+
+
+@app.get("/api/admin/users")
+def list_users(user: User = Depends(require_role("admin")), db: Session = Depends(get_db)):
+    return [user_out(u) for u in db.query(User).order_by(User.created_at.desc()).all()]
+
+
+@app.patch("/api/admin/users/{user_id}/role")
+def set_role(user_id: int, body: RoleIn, user: User = Depends(require_role("admin")), db: Session = Depends(get_db)):
+    if body.role not in ("farmer", "expert", "admin"):
+        raise HTTPException(400, "Role must be farmer, expert or admin.")
+    u = db.get(User, user_id)
+    if not u:
+        raise HTTPException(404, "User not found.")
+    if u.id == user.id and body.role != "admin":
+        raise HTTPException(400, "You cannot remove your own admin role.")
+    u.role = body.role
+    db.commit()
+    return user_out(u)
+
+
+# ====================================================================== serve the built React app (optional)
+
+DIST = os.path.join(os.path.dirname(BASE_DIR), "frontend", "dist")
+if os.path.isdir(DIST):
+    app.mount("/assets", StaticFiles(directory=os.path.join(DIST, "assets")), name="assets")
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def spa(path: str):
+        f = os.path.realpath(os.path.join(DIST, path))
+        if path and f.startswith(os.path.realpath(DIST) + os.sep) and os.path.isfile(f):
+            return FileResponse(f)
+        return FileResponse(os.path.join(DIST, "index.html"))

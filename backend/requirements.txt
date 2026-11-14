@@ -1,0 +1,20 @@
+fastapi>=0.110
+uvicorn[standard]
+sqlalchemy>=2.0
+pyjwt
+python-multipart
+pillow
+numpy
+rank_bm25
+pypdf
+groq
+# Needed for the REAL trained models (not for demo mode):
+torch
+torchvision
+timm
+grad-cam
+# Optional: better RAG search (meaning-based). Without it, keyword search (BM25) is used.
+# sentence-transformers
+# Optional: PostgreSQL instead of SQLite
+# psycopg2-binary
+pytest

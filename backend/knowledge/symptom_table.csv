@@ -1,0 +1,11 @@
+disease,concentric_rings,yellow_halo,many_small_spots,grey_centre_black_dots,large_wet_patches,white_growth_underside,olive_velvet_underside,pale_yellow_patches,fine_speckling,fine_webbing,upward_curling,light_dark_mosaic,lower_leaves_first,fast_spread_wet,whitefly_present
+Tomato___Bacterial_spot,0.10,0.60,0.80,0.10,0.20,0.02,0.02,0.10,0.10,0.02,0.05,0.05,0.40,0.40,0.10
+Tomato___Early_blight,0.90,0.70,0.20,0.10,0.10,0.02,0.02,0.20,0.05,0.02,0.05,0.05,0.90,0.30,0.10
+Tomato___Late_blight,0.10,0.30,0.10,0.05,0.90,0.60,0.05,0.20,0.05,0.02,0.05,0.05,0.30,0.90,0.10
+Tomato___Leaf_Mold,0.05,0.20,0.10,0.05,0.10,0.10,0.85,0.85,0.10,0.02,0.10,0.10,0.60,0.30,0.10
+Tomato___Septoria_leaf_spot,0.10,0.40,0.85,0.85,0.10,0.02,0.02,0.20,0.10,0.02,0.05,0.05,0.90,0.40,0.10
+Tomato___Spider_mites Two-spotted_spider_mite,0.02,0.05,0.10,0.02,0.02,0.05,0.02,0.30,0.90,0.70,0.10,0.10,0.30,0.10,0.15
+Tomato___Target_Spot,0.80,0.60,0.30,0.20,0.20,0.02,0.02,0.20,0.05,0.02,0.05,0.05,0.60,0.30,0.10
+Tomato___Tomato_Yellow_Leaf_Curl_Virus,0.02,0.05,0.05,0.02,0.02,0.02,0.02,0.70,0.10,0.02,0.90,0.20,0.10,0.20,0.80
+Tomato___Tomato_mosaic_virus,0.02,0.05,0.05,0.02,0.02,0.02,0.02,0.40,0.10,0.02,0.40,0.90,0.20,0.20,0.10
+Tomato___healthy,0.03,0.03,0.03,0.03,0.03,0.03,0.03,0.05,0.03,0.03,0.03,0.03,0.10,0.05,0.10

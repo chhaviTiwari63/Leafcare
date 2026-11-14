@@ -1,0 +1,5 @@
+# One pesticide name per line. Lines starting with # are ignored.
+# IMPORTANT: replace this with the current official list for your country.
+# India: Central Insecticides Board & Registration Committee (CIB&RC) list of
+# pesticides banned / restricted / refused registration (ppqs.gov.in).
+endosulfan

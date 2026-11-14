@@ -1,0 +1,7 @@
+node_modules/
+frontend/dist/
+backend/data/
+backend/outputs/models/*.pt
+backend/outputs/rag_index/
+__pycache__/
+.env
