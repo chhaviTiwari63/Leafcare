@@ -52,8 +52,6 @@ export default function Diagnose() {
         <button className="btn primary wide" onClick={submit} disabled={busy || !file}>
           {busy ? <span className="spinner">Checking the leaf…</span> : "Diagnose"}
         </button>
-          {busy ? "Checking the leaf…" : "Diagnose"}
-        </button>
       </div>
       <div className="card how">
         <h3>How it works</h3>
