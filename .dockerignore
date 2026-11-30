@@ -1,0 +1,10 @@
+**/.venv
+**/node_modules
+**/__pycache__
+**/.pytest_cache
+.git
+frontend/dist
+backend/data
+backend/outputs/rag_index
+backend/.env
+**/*.bak
