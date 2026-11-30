@@ -285,6 +285,101 @@ def diagnosis_image(diag_id: int, kind: str = "photo", user: User = Depends(curr
         raise HTTPException(404, "Image not found.")
     return FileResponse(os.path.join(UPLOAD_DIR, f))
 
+# New endpoint: generate PDF report for a diagnosis
+@app.get("/api/diagnoses/{diag_id}/report")
+def diagnosis_report(diag_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    d = get_own(db, user, diag_id)
+    # Generate PDF using reportlab
+    from reportlab.lib.pagesizes import A4
+    from reportlab.pdfgen import canvas
+    from reportlab.lib.utils import ImageReader
+    import tempfile
+    
+    tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".pdf")
+    c = canvas.Canvas(tmp.name, pagesize=A4)
+    width, height = A4
+    y = height - 50
+    c.setFont("Helvetica-Bold", 20)
+    c.drawString(50, y, "LeafCare diagnosis report")
+    y -= 30
+    c.setFont("Helvetica", 12)
+    c.drawString(50, y, f"Date: {datetime.utcnow().strftime('%Y-%m-%d %H:%M UTC')}")
+    y -= 20
+    # Photo
+    photo_path = os.path.join(UPLOAD_DIR, d.image_file) if d.image_file else None
+    if photo_path and os.path.exists(photo_path):
+        try:
+            img = ImageReader(photo_path)
+            iw, ih = img.getSize()
+            scale = min(200 / iw, 200 / ih)
+            c.drawImage(img, 50, y - ih * scale, width=iw * scale, height=ih * scale)
+            y -= ih * scale + 10
+        except Exception:
+            pass
+    # Heatmap
+    if d.heatmap_file:
+        heat_path = os.path.join(UPLOAD_DIR, d.heatmap_file)
+        if os.path.exists(heat_path):
+            try:
+                img = ImageReader(heat_path)
+                iw, ih = img.getSize()
+                scale = min(200 / iw, 200 / ih)
+                c.drawImage(img, 260, y + ih * scale + 10, width=iw * scale, height=ih * scale)
+            except Exception:
+                pass
+    y -= 20
+    c.drawString(50, y, f"Status: {d.status}")
+    y -= 15
+    c.drawString(50, y, f"Diagnosis: {d.disease if d.disease else 'N/A'}")
+    y -= 15
+    c.drawString(50, y, f"Confidence: {d.confidence if d.confidence else 'N/A'}")
+    y -= 15
+    # Model votes
+    votes = d.state.get('per_model', {})
+    c.drawString(50, y, "Model votes:")
+    y -= 15
+    for model, cls in votes.items():
+        c.drawString(60, y, f"{model}: {cls}")
+        y -= 12
+    # Q&A
+    qas = d.state.get('questions', [])
+    if qas:
+        c.drawString(50, y, "Questions and answers:")
+        y -= 15
+        for qa in qas:
+            q = qa.get('question', '')
+            a = qa.get('answer', '')
+            c.drawString(60, y, f"Q: {q}")
+            y -= 12
+            c.drawString(60, y, f"A: {a}")
+            y -= 12
+    # Advice
+    advice = d.state.get('advice', '')
+    c.drawString(50, y, "Advice:")
+    y -= 15
+    for line in str(advice).split('\n'):
+        c.drawString(60, y, line)
+        y -= 12
+    # Sources
+    sources = sorted({c["source"] for c in d.state.get('context', [])})
+    if sources:
+        c.drawString(50, y, "Sources:")
+        y -= 15
+        for src in sources:
+            c.drawString(60, y, src)
+            y -= 12
+    # Expert reply
+    if d.expert_reply:
+        c.drawString(50, y, "Expert reply:")
+        y -= 15
+        for line in str(d.expert_reply).split('\n'):
+            c.drawString(60, y, line)
+            y -= 12
+    c.showPage()
+    c.save()
+    filename = f"leafcare_report_{d.id}.pdf"
+    return FileResponse(tmp.name, media_type="application/pdf", filename=filename)
+
 
 @app.post("/api/diagnoses/{diag_id}/feedback")
 def feedback(diag_id: int, body: FeedbackIn, user: User = Depends(current_user), db: Session = Depends(get_db)):

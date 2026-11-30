@@ -19,3 +19,5 @@ python-dotenv
 # Optional: PostgreSQL instead of SQLite
 # psycopg2-binary
 pytest
+
+reportlab

@@ -78,6 +78,42 @@ export default function Result() {
       <ErrorBox error={error} />
 
       {d.advice && d.status !== "asking" && (
+        <>
+          <div className={`card ${d.status === "answered" ? "advice" : "abstain"}`}> 
+            <h3>{d.status === "answered" ? "What to do" : "We could not identify this leaf"}</h3>
+            <div className="pre">{d.advice}</div>
+            {d.sources.length > 0 && <p className="small muted">Sources: {d.sources.join(", ")}</p>}
+            {d.check && d.status === "answered" && (
+              <p className="small muted">
+                Safety check: {d.check.banned?.length ? `removed banned pesticide(s): ${d.check.banned.join(", ")}` : "no banned pesticides"}
+                {d.check.grounding_checked ? " · every sentence checked against the sources" : ""}
+              </p>
+            )}
+          </div>
+          {/* Download report button */}
+          {['answered','abstained','expert_answered'].includes(d.status) && (
+            <button className="btn primary" onClick={async () => {
+              try {
+                const resp = await fetch(`/api/diagnoses/${id}/report`, { headers: { Authorization: `Bearer ${localStorage.getItem('leafcare_token') || ''}` } });
+                if (!resp.ok) throw new Error(await resp.text());
+                const blob = await resp.blob();
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                const disposition = resp.headers.get('content-disposition');
+                const filename = disposition && disposition.includes('filename=') ? disposition.split('filename=')[1] : `leafcare_report_${id}.pdf`;
+                a.download = filename;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                window.URL.revokeObjectURL(url);
+              } catch (e) {
+                setError(e.message);
+              }
+            }}>Download report</button>
+          )}
+        </>
+      )}
         <div className={`card ${d.status === "answered" ? "advice" : "abstain"}`}>
           <h3>{d.status === "answered" ? "What to do" : "We could not identify this leaf"}</h3>
           <div className="pre">{d.advice}</div>
