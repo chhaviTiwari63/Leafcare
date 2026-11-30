@@ -1,7 +1,47 @@
 import { useEffect, useState } from "react";
-import { api } from "../api";
+import { api, getToken } from "../api";
 import { useAuth } from "../auth";
 import { ErrorBox } from "../components/Bits";
+
+function ExportLabels() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const download = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const base = import.meta.env.VITE_API_URL || "";
+      const res = await fetch(`${base}/api/admin/export-labels`, {
+        headers: { Authorization: `Bearer ${getToken() || ""}` },
+      });
+      if (!res.ok) throw new Error(`Export failed (error ${res.status}).`);
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "leafcare_expert_labels.zip";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) {
+      setError(e.message === "Failed to fetch" ? "Cannot reach the server. Check your internet and try again." : e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="card">
+      <h3>Expert labels for retraining</h3>
+      <p className="small muted">Download every case an expert has answered: photos sorted into one folder per disease, plus labels.csv. Add them to the training data to improve the models.</p>
+      <button className="btn primary" onClick={download} disabled={busy}>
+        {busy ? "Preparing zip…" : "Export expert labels (zip)"}
+      </button>
+      <ErrorBox error={error} />
+    </div>
+  );
+}
 
 function Stats() {
   const [s, setS] = useState(null);
@@ -151,7 +191,7 @@ export default function Admin() {
           <button key={k} className={tab === k ? "active" : ""} onClick={() => setTab(k)}>{v}</button>
         ))}
       </div>
-      {tab === "stats" && <Stats />}
+      {tab === "stats" && <><Stats /><ExportLabels /></>}
       {tab === "docs" && <Docs />}
       {tab === "banned" && <Banned />}
       {tab === "users" && <Users />}

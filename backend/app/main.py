@@ -526,6 +526,44 @@ def set_role(user_id: int, body: RoleIn, user: User = Depends(require_role("admi
     return user_out(u)
 
 
+# ====================================================================== export expert labels (admin)
+
+@app.get("/api/admin/export-labels")
+def export_labels(user: User = Depends(require_role("admin")), db: Session = Depends(get_db)):
+    """Zip of expert-answered cases: one folder per expert label (same names as the
+    training folders, e.g. Tomato___Early_blight, or "other") + labels.csv.
+    These photos can be added to the training data to retrain the models."""
+    import csv
+    import zipfile
+
+    from fastapi.responses import Response
+
+    rows = (db.query(Diagnosis).filter(Diagnosis.status == "expert_answered")
+            .order_by(Diagnosis.created_at.asc()).all())
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        table = io.StringIO()
+        w = csv.writer(table)
+        w.writerow(["diagnosis_id", "image_file", "expert_label", "model_prediction",
+                    "model_confidence", "road", "created_at"])
+        for d in rows:
+            label = d.expert_disease or "other"
+            folder = "".join(ch if ch.isalnum() or ch in " _-" else "_" for ch in label)
+            s = d.state
+            probs = np.array(s.get("probs") or [0.0])
+            classes = s.get("classes") or []
+            prediction = classes[int(probs.argmax())] if classes else ""
+            arcname = f"{folder}/{d.id}_{d.image_file}" if d.image_file else ""
+            src = os.path.join(UPLOAD_DIR, d.image_file or "")
+            if d.image_file and os.path.exists(src):
+                z.write(src, arcname)
+            w.writerow([d.id, arcname, label, prediction, round(float(probs.max()), 4), d.road,
+                        d.created_at.isoformat() if d.created_at else ""])
+        z.writestr("labels.csv", table.getvalue())
+    return Response(buf.getvalue(), media_type="application/zip",
+                    headers={"Content-Disposition": 'attachment; filename="leafcare_expert_labels.zip"'})
+
+
 # ====================================================================== serve the built React app (optional)
 
 DIST = os.path.join(os.path.dirname(BASE_DIR), "frontend", "dist")
