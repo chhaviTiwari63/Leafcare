@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { api, imageUrl } from "../api";
+import { api, getToken, imageUrl } from "../api";
 import { Badge, ErrorBox, PipelineTrace, ProbBars, STATUS_INFO } from "../components/Bits";
 
 export default function Result() {
@@ -26,6 +26,33 @@ export default function Result() {
     }
   };
 
+  const [downloading, setDownloading] = useState(false);
+
+  const downloadReport = async () => {
+    setDownloading(true);
+    setError("");
+    try {
+      const base = import.meta.env.VITE_API_URL || "";
+      const res = await fetch(`${base}/api/diagnoses/${id}/report`, {
+        headers: { Authorization: `Bearer ${getToken() || ""}` },
+      });
+      if (!res.ok) throw new Error(`Could not create the report (error ${res.status}).`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `leafcare_report_${id}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) {
+      setError(e.message === "Failed to fetch" ? "Cannot reach the server. Check your internet and try again." : e.message);
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   const feedback = async (f) => {
     try {
       await api(`/api/diagnoses/${id}/feedback`, { method: "POST", body: { feedback: f } });
@@ -36,7 +63,7 @@ export default function Result() {
   };
 
   if (error && !d) return <ErrorBox error={error} />;
-  if (!d) return <p className="muted center">Loading…</p>;
+  if (!d) return <p className="checking center"><span className="spinner dark" aria-hidden="true" /> Loading…</p>;
 
   return (
     <div>
@@ -61,11 +88,12 @@ export default function Result() {
             <div className="question">
               <div className="small muted">Question {d.question.number} of up to {d.question.max}</div>
               <h2>{d.question.text}</h2>
-              <div className="btn-row">
-                <button className="btn primary" disabled={busy} onClick={() => answer("yes")}>{busy ? <span className="spinner">Checking the leaf…</span> : "Yes"}</button>
-                <button className="btn" disabled={busy} onClick={() => answer("no")}>{busy ? <span className="spinner">Checking the leaf…</span> : "No"}</button>
-                <button className="btn ghost" disabled={busy} onClick={() => answer("not sure")}>{busy ? <span className="spinner">Checking the leaf…</span> : "Not sure"}</button>
+              <div className="btn-row answer-row">
+                <button className="btn primary big" disabled={busy} onClick={() => answer("yes")}>Yes</button>
+                <button className="btn big" disabled={busy} onClick={() => answer("no")}>No</button>
+                <button className="btn ghost big" disabled={busy} onClick={() => answer("not sure")}>Not sure</button>
               </div>
+              {busy && <p className="checking"><span className="spinner dark" aria-hidden="true" /> Checking your answer…</p>}
               <p className="small muted">This question was chosen from trusted guides because it best separates the possible diseases below.</p>
             </div>
           )}
@@ -78,64 +106,17 @@ export default function Result() {
       <ErrorBox error={error} />
 
       {d.advice && d.status !== "asking" && (
-  <>
+        <div className={`card ${d.status === "answered" ? "advice" : "abstain"}`}>
           <h3>{d.status === "answered" ? "What to do" : "We could not identify this leaf"}</h3>
-      <div className="pre">{d.advice}</div>
-      {d.sources.length > 0 && <p className="small muted">Sources: {d.sources.join(", ")}</p>}
-      {d.check && d.status === "answered" && (
-        <p className="small muted">
-          Safety check: {d.check.banned?.length ? `removed banned pesticide(s): ${d.check.banned.join(", ")}` : "no banned pesticides"}
-          {d.check.grounding_checked ? " · every sentence checked against the sources" : ""}
-        </p>
-      )}
-    </div>
-    {/* Download report button */}
-    {['answered','abstained','expert_answered'].includes(d.status) && (
-      <button className="btn primary" onClick={async () => {
-        try {
-          const resp = await fetch(`/api/diagnoses/${id}/report`, { headers: { Authorization: `Bearer ${localStorage.getItem('leafcare_token') || ''}` } });
-          if (!resp.ok) throw new Error(await resp.text());
-          const blob = await resp.blob();
-          const url = window.URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          const disposition = resp.headers.get('content-disposition');
-          const filename = disposition && disposition.includes('filename=') ? disposition.split('filename=')[1] : `leafcare_report_${id}.pdf`;
-          a.download = filename;
-          document.body.appendChild(a);
-          a.click();
-          a.remove();
-          window.URL.revokeObjectURL(url);
-        } catch (e) {
-          setError(e.message);
-        }
-      }}>Download report</button>
-    )}
-  </>
-)}
-
-              try {
-                const resp = await fetch(`/api/diagnoses/${id}/report`, { headers: { Authorization: `Bearer ${localStorage.getItem('leafcare_token') || ''}` } });
-                if (!resp.ok) throw new Error(await resp.text());
-                const blob = await resp.blob();
-                const url = window.URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                const disposition = resp.headers.get('content-disposition');
-                const filename = disposition && disposition.includes('filename=') ? disposition.split('filename=')[1] : `leafcare_report_${id}.pdf`;
-                a.download = filename;
-                document.body.appendChild(a);
-                a.click();
-                a.remove();
-                window.URL.revokeObjectURL(url);
-              } catch (e) {
-                setError(e.message);
-              }
-            }}>Download report</button>
+          <div className="pre">{d.advice}</div>
+          {d.sources.length > 0 && <p className="small muted">Sources: {d.sources.join(", ")}</p>}
+          {d.check && d.status === "answered" && (
+            <p className="small muted">
+              Safety check: {d.check.banned?.length ? `removed banned pesticide(s): ${d.check.banned.join(", ")}` : "no banned pesticides"}
+              {d.check.grounding_checked ? " · every sentence checked against the sources" : ""}
+            </p>
           )}
-        </>
-      )}
-        
+        </div>
       )}
 
       {d.expert_reply && (
@@ -150,6 +131,14 @@ export default function Result() {
           <span className="small">Was this helpful? </span>
           <button className={`btn small ${d.feedback === "helpful" ? "primary" : ""}`} onClick={() => feedback("helpful")}>👍 Yes</button>{" "}
           <button className={`btn small ${d.feedback === "not_helpful" ? "primary" : ""}`} onClick={() => feedback("not_helpful")}>👎 No</button>
+        </div>
+      )}
+
+      {["answered", "abstained", "expert_answered"].includes(d.status) && (
+        <div className="card">
+          <button className="btn primary" onClick={downloadReport} disabled={downloading}>
+            {downloading ? <><span className="spinner" aria-hidden="true" /> Preparing report…</> : "Download report (PDF)"}
+          </button>
         </div>
       )}
 
