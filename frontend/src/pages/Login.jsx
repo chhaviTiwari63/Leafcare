@@ -2,6 +2,12 @@ import { useState } from "react";
 import { useAuth } from "../auth";
 import { ErrorBox } from "../components/Bits";
 
+const ROADS = [
+  { cls: "sure", name: "Sure", text: "All three models agree. You get advice straight away." },
+  { cls: "unsure", name: "Unsure", text: "The models disagree. You answer 1–3 yes/no questions first." },
+  { cls: "unknown", name: "Unknown", text: "Nothing it knows. Your photo goes to an agriculture expert." },
+];
+
 export default function Login() {
   const { login, register, health } = useAuth();
   const [mode, setMode] = useState("login");
@@ -26,10 +32,23 @@ export default function Login() {
   };
 
   return (
-    <div className="auth-wrap">
-      <div className="card">
-        <h1>{mode === "login" ? "Welcome back" : "Create your account"}</h1>
-        <p className="muted">Photograph a tomato leaf and get safe, trusted advice. When the system is not sure, it asks you a question or sends your case to an expert.</p>
+    <div className="auth-split">
+      <section className="auth-aside">
+        <h1 className="display">A leaf doctor that knows when it isn’t sure.</h1>
+        <p>Photograph one tomato leaf. LeafCare checks it with three AI models, then takes one of three roads:</p>
+        <ul className="roads">
+          {ROADS.map((r) => (
+            <li key={r.cls} className={`road road-${r.cls}`}>
+              <b>{r.name}</b>
+              <span>{r.text}</span>
+            </li>
+          ))}
+        </ul>
+        <p className="aside-note">Advice comes only from trusted farming guides, eco-friendly steps first, with banned pesticides removed.</p>
+      </section>
+
+      <section className="card auth-card">
+        <h2>{mode === "login" ? "Log in" : "Create your account"}</h2>
         <form onSubmit={submit} className="form">
           {mode === "register" && (
             <label>Name<input value={f.name} onChange={set("name")} autoComplete="name" /></label>
@@ -45,15 +64,17 @@ export default function Login() {
             </label>
           )}
           <ErrorBox error={error} />
-          <button className="btn primary" disabled={busy}>{busy ? "Please wait…" : mode === "login" ? "Log in" : "Sign up"}</button>
+          <button className="btn primary wide" disabled={busy}>
+            {busy ? <><span className="spinner" aria-hidden="true" /> Please wait…</> : mode === "login" ? "Log in" : "Sign up"}
+          </button>
         </form>
-        <p className="small center">
+        <p className="small center switch">
           {mode === "login" ? "New here? " : "Already have an account? "}
           <button className="link" onClick={() => { setMode(mode === "login" ? "register" : "login"); setError(""); }}>
             {mode === "login" ? "Create an account" : "Log in"}
           </button>
         </p>
-      </div>
+      </section>
     </div>
   );
 }
