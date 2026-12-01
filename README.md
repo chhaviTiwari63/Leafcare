@@ -1,345 +1,198 @@
-# 🌾 Harit Kranti (Harit Path) - AI-Powered Smart Agriculture & Farmer Empowerment Platform
+# 🌿 LeafCare
 
-[![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Frontend](https://img.shields.io/badge/Frontend-React%20%7C%20Vite%20%7C%20TypeScript%20%7C%20Tailwind-blue)](https://react.dev/)
-[![Backend](https://img.shields.io/badge/Backend-Node.js%20%7C%20Express%20%7C%20TypeScript-83CD29)](https://nodejs.org/)
-[![AI Engine](https://img.shields.io/badge/AI%2FML-Google%20Gemini%20%7C%20Keras%20CNN-FF6F00)](https://ai.google.dev/)
-[![Database](https://img.shields.io/badge/Database-MongoDB%20%7C%20Supabase-47A248)](https://www.mongodb.com/)
-[![Platform](https://img.shields.io/badge/Platform-Web%20%7C%20Mobile--Responsive-purple)](#)
+**Enhancing Plant Leaf Disease Detection Using Deep Learning Approaches for Sustainable Agriculture**
 
----
+LeafCare is a full-stack web app that diagnoses tomato leaf diseases from a photo and gives safe, trusted treatment advice. Most leaf-disease apps always give an answer, even when they are wrong. LeafCare **knows when it isn't sure**: it asks the farmer simple yes/no questions or sends the case to an agriculture expert instead of guessing.
 
-## 📌 Executive Summary & Vision
+It implements the method from our research paper: an **uncertainty-gated agentic RAG pipeline** built on a three-CNN ensemble.
 
-**Harit Kranti** (also known as **Harit Path** / **Smart Kheti**) is a next-generation, AI-driven agricultural ecosystem designed to empower farmers with real-time actionable insights, automated crop disease diagnostics, localized market commodity prices (Mandi rates), hyperlocal weather advisory, and multilingual voice assistance.
-
-By bridging modern machine learning (Computer Vision & Generative AI) with intuitive regional language interfaces, Harit Kranti equips smallholder and commercial farmers with data-driven decision-making tools to improve crop yields, mitigate pest threats, and optimize market timing.
+> B.Tech Computer Science project, Galgotias University
+> Student: Chhavi Tiwari · Guide: *[Guide's name]*
+> Paper: *[Paper title, journal or conference, year]*
 
 ---
 
-## 🏗️ System Architecture & Data Flow
+## The problem
 
-Harit Kranti is architected as a modular, decoupled full-stack platform comprising a modern React single-page application (SPA), an Express API Gateway, a dual-engine AI intelligence service, and real-time external data pipelines.
+Deep learning models score close to 100% on lab photos (single leaf, plain background) but fail on real field photos.
 
-### 📐 High-Level Architecture Diagram
+| Our three models | Lab test set (PlantVillage) | Real field photos (PlantDoc) |
+|---|---|---|
+| ConvNeXt-Tiny, EfficientNet-B0, ResNet-50 | **99.4 – 99.8%** accuracy | **31 – 34%** accuracy |
 
-```mermaid
-flowchart TB
-    subgraph ClientLayer ["📱 Client Application (Harit Path Frontend)"]
-        UI["React 18 + Vite SPA"]
-        Voice["🎙️ Multilingual Voice Assistant (Web Speech API)"]
-        Components["Dashboard | Pest Detection | Market Prices | Weather | Farm Calendar | Community"]
-    end
+An app that always answers gives confident but wrong advice on most field photos, which can mean the wrong pesticide and lost crops.
 
-    subgraph APILayer ["⚡ Backend API Gateway (Node.js + Express + TS)"]
-        Server["Express Server (Port 5000)"]
-        Routes["Router Layer (/api/pest, /api/users, /api/market)"]
-        Middleware["Multer (Image Upload) + JWT Auth + Error Handler"]
-    end
+## Our approach
 
-    subgraph AIEngine ["🧠 Dual-Engine AI / ML Infrastructure"]
-        Gemini["✨ Google Gemini 1.5 Generative AI (Crop & Pest Advisory)"]
-        CNN["🔬 Keras CNN Model (pest_model.h5 - Computer Vision Inference)"]
-    end
+<p align="center"><b>Photo → 3 CNNs → Router agent → Sure / Unsure / Unknown</b></p>
 
-    subgraph DataExternal ["🌐 External Services & Data Sources"]
-        MandiAPI["🌾 Data.gov.in Mandi Price API"]
-        RegionalCalc["📊 Regional Market Price Estimation Engine"]
-        WeatherAPI["🌤️ Localized Weather & Forecast API"]
-    end
-
-    subgraph DBLayer ["💾 Storage & Database Layer"]
-        MongoDB[("🍃 MongoDB (User Profiles, Pest Audit Logs)")]
-        Supabase[("⚡ Supabase Client Integration")]
-    end
-
-    UI -->|HTTPS / REST| Routes
-    Voice -->|Voice Commands| UI
-    Routes --> Middleware
-    Middleware --> Server
-
-    Server -->|Image / Prompt| Gemini
-    Server -->|Image Stream| CNN
-    Server -->|Fetch Prices| MandiAPI
-    MandiAPI -.->|Fallback| RegionalCalc
-    
-    Server -->|Persist Data| MongoDB
-    Server -->|Cloud Sync| Supabase
+```
+                       ┌──────────────── Sure ─────────────────► Advisor agent ─► Checker agent ─► Advice
+ Leaf photo ─► 3 CNNs ─┤
+ (ensemble +           ├── Unsure ─► Question agent (RAG) ─► 1–3 yes/no questions ─► Bayes update ─┐
+  temperature          │                                                                             ├─► Advice or Expert
+  scaling)             └── Unknown ─────────────────────────────────────────────► Expert queue ◄───┘
 ```
 
----
+1. **Three-CNN ensemble:** ConvNeXt-Tiny, EfficientNet-B0 and ResNet-50 (ImageNet pre-trained, fine-tuned). Their probabilities are calibrated with temperature scaling and averaged, and their agreement is measured.
+2. **Router agent:** uses two confidence thresholds tuned on field photos to choose a road:
+   - **Sure:** confident enough to answer directly.
+   - **Unsure:** asks the farmer questions first.
+   - **Unknown:** does not guess; the case goes to an expert.
+3. **Question agent (RAG):** looks up the symptoms of the top candidate diseases in trusted guides. It picks the yes/no question with the **highest information gain**, then updates the probabilities with **Bayes' rule** after each answer. It asks at most 3 questions and answers only when the updated probability is at least 80%.
+4. **Advisor agent:** an LLM writes advice **only from retrieved documents** (BM25 search), in Integrated Pest Management order: cultural and eco-friendly steps first, chemicals last.
+5. **Checker agent:** checks that each sentence is supported by the sources and **removes banned pesticides**. If no LLM is available, the app falls back to the guide's management section.
+6. **Expert queue:** experts answer the cases the system refused. Their labels can be exported to retrain the models.
 
-## ✨ Core Features & Technical Capabilities
+## Results (PlantDoc field photos)
 
-### 1. 🔬 AI Computer Vision & Generative Pest Diagnostics
-* **Dual Diagnostic Engine**: Combines deep learning Keras CNN model (`pest_model.h5`) for instantaneous pattern matching with **Google Gemini AI** for natural language treatment plans.
-* **Instant Remedy Generation**: Provides step-by-step biological and chemical treatment recommendations, spray dosages, and preventative measures.
-* **Audit History**: Saves diagnostic results and imagery to MongoDB for historical crop health tracking.
+| System | Wrong-advice rate |
+|---|---|
+| Ensemble that always answers | **72.1%** |
+| **LeafCare (full system)** | **24.5%** |
 
-### 2. 🌾 Smart Crop Advisory & Seasonal Management
-* Dynamic crop recommendations tailored to soil type, geographic region, and seasonal weather patterns.
-* Best practices for fertilizer application, irrigation intervals, and soil nutrition management.
+The full system answers about **40%** of field photos itself and sends the rest to an expert. It asks **0.13** questions per photo on average. This trade-off between coverage and wrong advice is the main result of the paper.
 
-### 3. 📊 Real-Time Mandi & Market Commodity Tracker
-* **Direct Mandi Rates Integration**: Connects to `data.gov.in` agricultural market data feeds.
-* **Smart Fallback Engine**: Algorithmic regional price calculation for tracked crops (*Wheat, Rice, Maize, Soybean, Sugarcane*) across Indian states.
-* Enables farmers to compare prices across nearby markets to maximize revenue.
+## Features
 
-### 4. 🌤️ Localized Weather & Agricultural Forecasts
-* Real-time temperature, humidity, precipitation probability, and wind speed.
-* Agricultural action alerts based on extreme weather events (heavy rain warnings, heatwaves, frost prevention).
+**Farmers**
+- Upload or take a photo, then get a diagnosis with top-3 probabilities
+- Grad-CAM heat map ("Show where the model looked")
+- Yes/no questions with large buttons, and 🔊 **read aloud**
+- Advice with sources and a safety check
+- Advice in Indian languages (e.g. Hindi), translated by the LLM
+- **PDF report** download, history of past diagnoses, feedback
 
-### 5. 🎙️ Multilingual Voice Assistant & Control
-* Hands-free voice interface supporting regional Indian languages (Hindi, English, etc.).
-* Integrated speech recognition and text-to-speech synthesis (Web Speech API) allowing farmers to query market rates, weather, and crop advice verbally.
+**Experts**
+- A queue of cases the system refused, with the models' votes and the farmer's answers
+- Reply to the farmer and save a disease label
 
-### 6. 📅 Interactive Farm Calendar & Scheduler
-* Personalized farming activity calendar covering land preparation, sowing, fertilizing, weeding, and harvesting.
-* Automated reminders for critical farming milestones.
+**Admin**
+- Dashboard: share of sure / unsure / unknown cases, diagnoses per day, common diseases, feedback
+- Upload or delete knowledge-base documents (the search index rebuilds automatically)
+- Edit the banned-pesticide list
+- Manage user roles
+- **Export expert labels** as a zip (one folder per disease plus `labels.csv`) for retraining
 
-### 7. 👥 Farmer Community Knowledge Hub
-* Peer-to-peer discussion forum allowing farmers to ask questions, share field experience, post photos of crops, and seek guidance from fellow farmers and agronomists.
+## Screenshots
 
-### 8. 🔐 Secure Authentication & Profile Setup
-* User registration and authentication powered by **JWT (JSON Web Tokens)** and **Bcrypt** password hashing.
-* Profile customization storing land acreage, primary crops grown, and location preferences.
+| Login | Diagnose |
+|---|---|
+| ![Login](docs/screenshots/login.png) | ![Diagnose](docs/screenshots/diagnose.png) |
+| **Unsure: question asked** | **Sure: advice** |
+| ![Question](docs/screenshots/question.png) | ![Advice](docs/screenshots/advice.png) |
+| **Unknown: sent to an expert** | **Admin dashboard** |
+| ![Expert](docs/screenshots/unknown.png) | ![Admin](docs/screenshots/admin.png) |
 
----
+## Tech stack
 
-## 📂 Repository Directory Structure
+| Part | Technology |
+|---|---|
+| Models | PyTorch, timm (ConvNeXt-Tiny, EfficientNet-B0, ResNet-50), Grad-CAM |
+| Agents and RAG | Python, BM25 (`rank_bm25`), Groq LLM (`llama-3.1-8b-instant`) |
+| Backend | FastAPI, SQLAlchemy (SQLite), JWT login, PBKDF2 passwords, ReportLab (PDF) |
+| Frontend | React, Vite, React Router, plain CSS |
+| Testing | pytest |
+| Training | Google Colab (GPU) |
+| Hosting | Local machine exposed through a Cloudflare Tunnel |
 
-```text
-Harit-Kranti/
-├── README.md                          # Comprehensive Project Documentation
-├── backend/                           # Node.js + Express + TypeScript Backend
-│   ├── package.json                   # Backend dependencies & npm scripts
-│   ├── tsconfig.json                  # TypeScript configuration
-│   ├── src/
-│   │   ├── app.ts                     # Express application configuration & middleware setup
-│   │   ├── server.ts                  # Database connection & server entry point
-│   │   ├── config/
-│   │   │   └── db.ts                  # MongoDB Mongoose connection handler
-│   │   ├── controllers/
-│   │   │   ├── pestController.ts      # Handles pest detection requests & history retrieval
-│   │   │   └── userController.ts      # Authentication (register/login) logic
-│   │   ├── middleware/
-│   │   │   └── errorHandler.ts        # Global error handling middleware
-│   │   ├── models/
-│   │   │   ├── User.ts                # Mongoose User Schema
-│   │   │   ├── pestResult.ts          # Mongoose Pest Diagnostic Result Schema
-│   │   │   └── pest_model.h5          # Trained TensorFlow/Keras CNN model file
-│   │   ├── routes/
-│   │   │   ├── marketRoutes.ts        # Mandi price API endpoints (/api/market)
-│   │   │   ├── pestRoutes.ts          # Diagnostic endpoints (/api/pest)
-│   │   │   └── userRoutes.ts          # Auth endpoints (/api/users)
-│   │   ├── services/
-│   │   │   ├── geminiService.ts       # Google Gemini AI API Client integration
-│   │   │   ├── mlModel.js             # Python/Keras model inference loader
-│   │   │   ├── marketPricesService.ts # Mandi API & regional fallback pricing service
-│   │   │   ├── pestService.ts         # Diagnostic service bridge
-│   │   │   └── supabaseClient.js      # Supabase client initializer
-│   │   └── utils/
-│   │       └── upload.ts              # Multer storage configuration for uploaded images
-│   └── uploads/                       # Temporary storage directory for uploaded plant images
-│
-└── frontend/                   # React + TypeScript + Vite Frontend App
-    ├── package.json                   # Frontend dependencies & Vite scripts
-    ├── vite.config.ts                 # Vite build configuration
-    ├── index.html                     # HTML5 Root Entry
-    └── src/
-        ├── App.tsx                    # Main React Router & Application Container
-        ├── main.tsx                   # React DOM render entry point
-        ├── index.css                  # Global Tailwind CSS styles & tokens
-        ├── assets/                    # Static UI images, weather icons & crop heroes
-        ├── components/
-        │   ├── Dashboard.tsx          # Interactive Farmer Dashboard UI
-        │   ├── PestDetection.tsx      # Image upload, camera capture & diagnostic view
-        │   ├── MarketPrices.tsx       # Mandi commodity price tracker component
-        │   ├── WeatherDetails.tsx     # Weather widget & localized forecast
-        │   ├── FarmCalendar.tsx       # Seasonal farm task management calendar
-        │   ├── ChatAssistant.tsx      # AI Chatbot interface (Gemini-powered)
-        │   ├── VoiceAssistant.tsx     # Multilingual voice control overlay
-        │   ├── VoiceButton.tsx        # Floating mic button UI component
-        │   ├── VoiceLanguageContext.tsx # Global voice language state provider
-        │   ├── Community.tsx          # Farmer forum & Q&A feed
-        │   ├── OnboardingScreen.tsx   # Initial user setup & welcome flow
-        │   ├── AuthModal.tsx          # Login & Signup Modal component
-        │   └── ui/                    # Shadcn UI Design System components (Button, Card, Dialog, Tabs...)
-        ├── hooks/
-        │   ├── useSpeech.ts           # Custom React hook for Web Speech API
-        │   └── use-toast.ts           # Toast notifications hook
-        └── types/
-            └── screens.ts             # Navigation screen type definitions
+## Datasets
+
+- **PlantVillage (tomato):** lab photos used for training. After removing duplicates, 18,146 images split into train / validation / test sets of 11,454 / 3,340 / 3,352.
+- **PlantDoc (tomato):** 746 real field photos used only for testing and for tuning the router.
+- **Mosaic virus** and **Target spot** are kept out of training on purpose, so we can test whether the system says "I don't know".
+- The trained models recognize **8 classes:** bacterial spot, early blight, late blight, leaf mold, Septoria leaf spot, spider mites, yellow leaf curl virus and healthy.
+
+## Project structure
+
+```
+leafcare/
+├── backend/
+│   ├── app/            FastAPI app: API, database, login, PDF report, admin
+│   ├── ml/             Models, router, RAG, agents, pipeline, LLM
+│   ├── knowledge/      Trusted guides, symptom tables, banned pesticides
+│   ├── outputs/
+│   │   ├── models/     The 3 trained models (*.pt, stored with Git LFS)
+│   │   └── router.json Field-tuned thresholds and temperatures
+│   └── tests/          pytest tests and sample leaf photos
+└── frontend/
+    └── src/            React pages: Diagnose, Result, History, Expert, Admin, Settings
 ```
 
----
+## How to run
 
-## 🛠️ Technology Stack & Libraries
-
-| Category | Technology | Usage / Description |
-| :--- | :--- | :--- |
-| **Frontend Framework** | **React 18** | UI component architecture |
-| **Build System** | **Vite** | Lightning-fast development & production bundle tool |
-| **Language** | **TypeScript** | Type-safe development across frontend & backend |
-| **Styling** | **Tailwind CSS** | Utility-first responsive CSS framework |
-| **Component Library** | **Shadcn UI / Radix UI** | Accessible, custom-designed UI primitives |
-| **Animations** | **Framer Motion + React Parallax Tilt** | Micro-animations and 3D card tilt effects |
-| **State & Data Fetching**| **TanStack React Query v5** | Server state management & caching |
-| **Voice Interface** | **Web Speech API** | Browser-native Speech Recognition & Synthesis |
-| **Backend Runtime** | **Node.js** | Event-driven backend environment |
-| **Server Framework** | **Express.js** | REST API Routing & HTTP middleware |
-| **Generative AI** | **Google Gemini 1.5 API** | Generative AI advisory and agronomy chatbot |
-| **Computer Vision** | **Keras / TensorFlow (`.h5`)** | Image-based pest classification |
-| **Database** | **MongoDB (Mongoose)** | User accounts & diagnostic audit storage |
-| **Cloud Storage** | **Supabase** | File storage & auxiliary relational cloud database |
-| **File Uploads** | **Multer** | Multipart form data processing |
-
----
-
-## 📡 API Reference & Endpoints
-
-### 🦠 Pest Diagnostic Routes (`/api/pest`)
-| Method | Endpoint | Description | Request Payload | Response |
-| :--- | :--- | :--- | :--- | :--- |
-| `POST` | `/api/pest/detect` | Upload image / text description for AI analysis | Multipart (`image` file or `pestDescription` string) | `{ success: true, result: { description, advice, createdAt } }` |
-| `GET` | `/api/pest/history` | Retrieve historical pest diagnostic records | None | `{ success: true, history: [...] }` |
-
-### 🌾 Market & Mandi Routes (`/api/market`)
-| Method | Endpoint | Description | Query Parameters | Response |
-| :--- | :--- | :--- | :--- | :--- |
-| `GET` | `/api/market/prices` | Fetch real-time commodity prices by state | `state` (e.g. `state=Uttar Pradesh`) | `{ state, source, asOf, crops: [{ crop, avgPrice, minPrice, maxPrice }] }` |
-
-### 🔐 User & Auth Routes (`/api/users`)
-| Method | Endpoint | Description | Request Body | Response |
-| :--- | :--- | :--- | :--- | :--- |
-| `POST` | `/api/users/register` | Create new farmer account | `{ name, email, password }` | `{ message: "User registered successfully" }` |
-| `POST` | `/api/users/login` | Authenticate user & receive JWT | `{ email, password }` | `{ token, user }` |
-
----
-
-## ⚙️ Environment Variables Configuration
-
-Create a `.env` file in the `backend/` directory with the following variables:
-
-```env
-# Backend Server Configuration
-PORT=5000
-
-# Database Connections
-MONGO_URI=mongodb://localhost:27017/haritpath
-
-# Security & Authentication
-JWT_SECRET=your_super_secret_jwt_key_here
-
-# AI Engine Keys
-GEMINI_API_KEY=your_google_gemini_api_key_here
-
-# Optional Data Feeds
-DATA_GOV_IN_API_KEY=your_data_gov_in_api_key_here
-```
-
-For the frontend (`frontend/`), create a `.env` or `.env.local` file:
-
-```env
-VITE_API_BASE_URL=http://localhost:5000/api
-VITE_GEMINI_API_KEY=your_google_gemini_api_key_here
-```
-
----
-
-## 🚀 Quickstart & Installation Guide
-
-### Prerequisites
-* **Node.js**: v18.0.0 or higher
-* **npm** or **bun**
-* **MongoDB**: Running instance locally or MongoDB Atlas connection string
-
----
-
-### Step 1: Clone the Repository
-```bash
-git clone https://github.com/chhaviTiwari63/Harit-Kranti.git
-cd Harit-Kranti
-```
-
----
-
-### Step 2: Setup & Launch the Backend Server
+**Requirements:** Python 3.11+, Node.js 18+, Git with **Git LFS**.
 
 ```bash
-# Navigate to the backend directory
+# 1. Get the code and the models
+git lfs install
+git clone https://github.com/chhaviTiwari63/leafcare.git
+cd leafcare
+
+# 2. Backend
 cd backend
-
-# Install dependencies
-npm install
-
-# Create your .env file and add credentials
-cp .env.example .env
-
-# Start the development server (runs with ts-node on http://localhost:5000)
-npm run dev
+python -m venv .venv
+.venv\Scripts\activate          # Windows  (Mac/Linux: source .venv/bin/activate)
+pip install -r requirements.txt
 ```
 
----
-
-### Step 3: Setup & Launch the Frontend Application
-
-Open a new terminal window:
-
-```bash
-# Navigate to the frontend directory
-cd frontend
-
-# Install dependencies
-npm install
-
-# Start the Vite development server
-npm run dev
+Create a file `backend/.env` (it is never committed):
+```
+SECRET_KEY=any-long-random-text
+GROQ_API_KEY=your-groq-key        # optional: without it, advice comes straight from the guides
 ```
 
-Open your browser and navigate to **`http://localhost:8080`** (or the port indicated in your Vite terminal output).
-
----
-
-## 🧪 Production Build Commands
-
 ```bash
-# Build Backend TypeScript project
-cd backend
+# 3. Create an admin account
+python -m app.create_user --name "Admin" --email admin@example.com --password <strong-password> --role admin
+
+# 4. Build the frontend
+cd ../frontend
+npm install
 npm run build
 
-# Start Production Backend Server
-npm run start
-
-# Build Frontend Bundle
-cd frontend
-npm run build
+# 5. Start the app
+cd ../backend
+uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
----
+Open **http://localhost:8000**.
 
-## 🔮 Future Roadmap & Enhancements
+**Public link (optional):** in a second terminal, run
+`cloudflared tunnel --url http://localhost:8000` and share the `https://….trycloudflare.com` link it prints.
 
-- [ ] **Satellite NDVI Crop Health Monitoring**: Integration of Copernicus / Sentinel-2 satellite data for real-time vegetation health mapping.
-- [ ] **Offline-First PWA Support**: Service Worker offline caching for pest diagnostics in low-connectivity rural areas.
-- [ ] **IoT Sensor Integration**: Real-time soil moisture and temperature telemetry streaming from field sensors.
-- [ ] **Direct Buyer Marketplace**: Direct e-commerce connection between farmers and wholesale crop buyers to eliminate middleman commissions.
+**Tests:**
+```bash
+cd backend
+pytest
+```
 
----
+## Try it
 
-## 🤝 Contributing
+Sample field photos are in `backend/tests/sample_leaves/` (from the PlantDoc test set):
+- `7_healthy.jpg` takes the **unsure** road and asks a question.
+- `8_mosaic_virus_UNKNOWN_class.jpg` is a disease the models never saw, so it should go to the expert.
 
-Contributions are welcome! Please follow these steps:
-1. Fork the project repository.
-2. Create your Feature Branch (`git checkout -b feature/AmazingFeature`).
-3. Commit your changes (`git commit -m 'Add some AmazingFeature'`).
-4. Push to the Branch (`git push origin feature/AmazingFeature`).
-5. Open a Pull Request.
+## Limitations and future work
 
----
+- Tomato leaves only; the models were trained on lab photos.
+- The knowledge-base documents are sample text and should be replaced with official guides (ICAR, state agricultural universities).
+- Next steps: retrain with expert-labelled field photos, add more crops, and build an offline mobile version.
 
-## 📜 License & Credits
+## References
 
-Distributed under the MIT License. See `LICENSE` for more information.
+1. Hughes & Salathé, *An open access repository of images on plant health (PlantVillage)*, 2015.
+2. Singh et al., *PlantDoc: A Dataset for Visual Plant Disease Detection*, CODS-COMAD 2020.
+3. Mondal et al., coffee leaf disease detection with YOLOv8 and RAG.
+4. Zhang et al., *Chat Demeter*.
+5. Srivastava et al., *AgriTL-ViT*.
+6. Güler, guava leaf disease detection.
+7. Attri et al., apple disease prediction with weather data.
+8. Haruna et al., onion leaf disease detection.
+9. Xia et al.
 
-Developed with ❤️ for the Agricultural Community by **[Chhavi Tiwari](https://github.com/chhaviTiwari63)**.
+*(Full citations are in the research paper.)*
+
+## License
+
+For academic use. The PlantDoc sample images are CC BY 4.0.
